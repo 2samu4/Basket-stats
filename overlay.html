@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Grafica diretta</title>
+<style>
+:root{--bg:#0e0e0f;--panel:#19191bee;--panel2:#252527;--line:#3a3a3e;--tx:#f2f2f4;--mut:#a0a0a8;--acc:#f59e0b;--ko:#dc2626;--blue:#2f6df6;--white:#f1f5f9}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;background:transparent;overflow:hidden;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tx)}
+.stage{position:relative;width:1920px;height:1080px;transform-origin:top left;overflow:hidden}
+
+/* ---------- SCORE BUG in alto a sinistra ---------- */
+.bug{position:absolute;left:56px;top:48px;display:flex;flex-direction:column;gap:8px;filter:drop-shadow(0 8px 18px #0008)}
+.bar{display:flex;align-items:stretch;height:92px;border-radius:16px;overflow:hidden;background:var(--panel);border:1px solid var(--line)}
+.team{display:flex;align-items:center;gap:16px;padding:0 24px 0 0;min-width:300px}
+.team.r{flex-direction:row-reverse;padding:0 0 0 24px;text-align:right}
+.chip{width:14px;align-self:stretch}
+.chip.w{background:var(--white)}.chip.b{background:var(--blue)}
+.nm{font-size:34px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;flex:1}
+.sc{width:118px;display:flex;align-items:center;justify-content:center;font-size:66px;font-weight:900;font-variant-numeric:tabular-nums;background:var(--panel2)}
+.mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 26px;background:#000;min-width:200px}
+.mid .q{font-size:20px;font-weight:800;color:var(--acc);letter-spacing:.14em}
+.mid .t{font-size:46px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+.sub{display:flex;gap:8px}
+.pill{display:flex;align-items:center;gap:10px;height:42px;padding:0 16px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:18px;font-weight:800;letter-spacing:.14em;color:var(--mut)}
+.pill.bon{border-color:var(--ko)}
+.lamp{display:inline-flex;gap:6px}
+.lamp i{width:18px;height:18px;border-radius:50%;background:var(--panel2);border:1px solid var(--line)}
+.lamp i.on{background:var(--acc);border-color:var(--acc);box-shadow:0 0 10px #f59e0baa}
+.pill.bon .lamp i.on{background:var(--ko);border-color:var(--ko);box-shadow:0 0 10px #dc2626aa}
+.pill b{color:var(--tx);font-size:22px}
+.bt{background:var(--ko);color:#fff;border-radius:8px;padding:3px 9px;font-size:15px}
+.to{display:flex;gap:5px}.to i{width:26px;height:8px;border-radius:3px;background:#555}.to i.on{background:#fff}
+.sideL{display:flex;gap:8px;min-width:0}
+.gap{width:200px}
+
+/* ---------- LOWER THIRD: giocatore in evidenza ---------- */
+.lt{position:absolute;left:56px;bottom:70px;display:flex;filter:drop-shadow(0 10px 22px #000a)}
+.lt .num{width:116px;background:var(--white);color:#111;display:flex;align-items:center;justify-content:center;font-size:64px;font-weight:900;border-radius:18px 0 0 18px}
+.lt .num.b{background:var(--blue);color:#fff}
+.lt .body{background:var(--panel);border:1px solid var(--line);border-left:0;border-radius:0 18px 18px 0;padding:16px 28px 18px}
+.lt .who{font-size:40px;font-weight:900;letter-spacing:.03em;text-transform:uppercase}
+.lt .who small{font-size:22px;color:var(--mut);font-weight:700;margin-left:12px;letter-spacing:.1em}
+.stats{display:flex;gap:28px;margin-top:6px;align-items:flex-end}
+.s{text-align:center}.s b{display:block;font-size:46px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.05}
+.s span{font-size:15px;color:var(--mut);font-weight:800;letter-spacing:.14em}
+.s.hot b{color:var(--acc)}
+.pf{display:flex;gap:8px;margin-left:12px;padding-left:28px;border-left:1px solid var(--line)}
+.pf i{width:44px;height:44px;border-radius:50%;background:var(--panel2);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font-style:normal;font-weight:900;font-size:18px;color:transparent}
+.pf i.on{background:var(--acc);border-color:var(--acc);color:#1a1000;box-shadow:0 0 12px #f59e0baa}
+.pf i.ko{background:var(--ko);border-color:var(--ko);color:#fff}
+
+/* ---------- TABELLA in campo a destra ---------- */
+.box{position:absolute;right:56px;top:48px;width:560px;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden;filter:drop-shadow(0 8px 18px #0008)}
+.box h4{display:flex;justify-content:space-between;align-items:center;padding:12px 20px;background:#000;font-size:18px;letter-spacing:.16em;color:var(--acc);font-weight:800}
+.box h4 span{color:var(--mut);font-size:15px}
+table{width:100%;border-collapse:collapse}
+th{font-size:14px;color:var(--mut);letter-spacing:.12em;font-weight:800;text-align:right;padding:8px 10px}
+th:nth-child(1),th:nth-child(2){text-align:left}
+td{font-size:26px;font-weight:700;text-align:right;padding:9px 10px;font-variant-numeric:tabular-nums;border-top:1px solid #ffffff12}
+td:nth-child(1){text-align:left;color:var(--mut);width:56px}
+td:nth-child(2){text-align:left;font-weight:800;text-transform:uppercase;letter-spacing:.02em}
+tr.sel td{background:#f59e0b22}
+tr.out td{color:#ff7a7a}
+td.f{color:var(--tx)}td.f.w{color:var(--acc)}td.f.k{color:#ff7a7a}
+.note{position:absolute;right:56px;bottom:24px;font-size:20px;color:#ffffffaa}
+
+/* ---------- Eventi: canestro appena segnato ---------- */
+.toast{position:absolute;left:50%;bottom:330px;transform:translateX(-50%);display:flex;align-items:center;gap:18px;background:var(--acc);color:#1a1000;border-radius:999px;padding:14px 34px;font-size:34px;font-weight:900;letter-spacing:.04em;filter:drop-shadow(0 10px 20px #000a)}
+.toast small{font-size:22px;font-weight:800;opacity:.8}
+
+.hide{display:none!important}.fade{transition:opacity .35s,transform .35s}.off{opacity:0;transform:translateY(14px)}.toast.off{transform:translateX(-50%) translateY(14px)}
+.pf i.on.u{background:var(--ko);border-color:var(--ko);color:#fff}.pf i.on.t{background:#7c3aed;border-color:#7c3aed;color:#fff}
+.chip.w{background:var(--white)}.chip.b{background:var(--blue)}.chip.n{background:#777}.sc.hi{animation:pop .6s}@keyframes pop{30%{background:var(--acc);color:#1a1000}}
+#msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:30px;color:#ffffffbb;background:#000a;padding:14px 26px;border-radius:14px}
+</style></head>
+<body>
+<div class="stage" id="stage">
+ <div class="bug" id="bug"></div>
+ <div class="box" id="box"></div>
+ <div class="toast off fade" id="toast"></div>
+ <div class="lt off fade" id="lt"></div>
+ <div id="msg"></div>
+</div>
+<script src="firebase-config.js"></script>
+<script src="vendor/firebase-app-compat.js"></script>
+<script src="vendor/firebase-firestore-compat.js"></script>
+<script>
+/* Overlay per OBS: legge live/CODICE su Firestore e disegna la grafica. Parametri: ?c=codice  &demo=1  &nobox=1 &nolt=1 &nobug=1 &notoast=1 */
+const Q = new URLSearchParams(location.search), $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); $('stage').style.transform = 'scale(' + s + ')'; }
+addEventListener('resize', fit); fit();
+const hide = {bug: Q.has('nobug'), box: Q.has('nobox'), lt: Q.has('nolt'), toast: Q.has('notoast')};
+let D = null, base = 0, baseAt = 0, toastSeq = 0, toastTimer = null, ltSeq = null, ltTimer = null, ltShown = false;
+function msg(t) { $('msg').textContent = t || ''; $('msg').classList.toggle('hide', !t); }
+function clockNow() {
+  if (!D || !D.game) return 0;
+  if (!D.game.running) return D.game.clock;
+  return Math.max(0, base - (Date.now() - baseAt) / 1000);
+}
+function fmtClock(s) {
+  s = Math.max(0, s);
+  if (s < 60) return '0:' + (s < 10 ? '0' : '') + s.toFixed(1);
+  const m = Math.floor(s / 60), r = Math.floor(s % 60); return String(m).padStart(2, '0') + ':' + String(r).padStart(2, '0');
+}
+const col = c => c === 'blue' ? 'b' : (c === 'white' ? 'w' : 'n');
+function pills(T) {
+  const n = T.tf || 0, bon = n >= 5; let l = ''; for (let i = 1; i <= 5; i++) l += '<i class="' + (i <= n ? 'on' : '') + '"></i>';
+  let to = ''; for (let i = 0; i < T.to.max; i++) to += '<i class="' + (i < T.to.max - T.to.used ? 'on' : '') + '"></i>';
+  return '<div class="sideL"><div class="pill' + (bon ? ' bon' : '') + '">FALLI <span class="lamp">' + l + '</span><b>' + n + '</b>' + (bon ? '<span class="bt">BONUS</span>' : '') + '</div><div class="pill">TO <span class="to">' + to + '</span></div></div>';
+}
+let lastScore = '';
+function drawBug() {
+  if (!D || !D.game || hide.bug) { $('bug').innerHTML = ''; return; }
+  const g = D.game, A = D.teams[0], B = D.teams[1];
+  $('bug').innerHTML = '<div class="bar"><div class="team"><div class="chip ' + col(A.color) + '"></div><div class="nm">' + esc(A.name) + '</div></div><div class="sc">' + A.score + '</div>' +
+    '<div class="mid"><div class="q">' + esc(g.qlabel) + '</div><div class="t" id="clk">' + fmtClock(clockNow()) + '</div></div>' +
+    '<div class="sc">' + B.score + '</div><div class="team r"><div class="chip ' + col(B.color) + '"></div><div class="nm">' + esc(B.name) + '</div></div></div>' +
+    '<div style="display:flex;justify-content:space-between">' + pills(A) + pills(B) + '</div>';
+}
+function drawBox() {
+  if (!D || !D.game || hide.box) { $('box').innerHTML = ''; return; }
+  const T = D.teams[D.me], sel = D.feat && D.feat.pid;
+  $('box').innerHTML = '<h4>' + esc(T.name) + ' <span>IN CAMPO</span></h4><table><tr><th>#</th><th>GIOCATORE</th><th>PT</th><th>RB</th><th>AS</th><th>F</th></tr>' +
+    D.onCourt.map(p => '<tr class="' + (p.pid === sel ? 'sel' : '') + (p.out ? ' out' : '') + '"><td>' + esc(p.num) + '</td><td>' + esc(p.name) + '</td><td>' + p.pts + '</td><td>' + p.reb + '</td><td>' + p.ast + '</td><td class="f' + (p.pf >= 5 || p.out ? ' k' : p.pf >= 4 ? ' w' : '') + '">' + p.pf + '</td></tr>').join('') + '</table>';
+}
+function drawLt() {
+  const f = D && D.feat; const el = $('lt');
+  if (!f || hide.lt) { el.classList.add('off'); ltShown = false; return; }
+  const c = col(D.teams[f.team] && D.teams[f.team].color);
+  const hot = k => k;
+  const fl = f.fouls.slice(0, 5); while (fl.length < 5) fl.push('');
+  el.innerHTML = '<div class="num ' + (c === 'b' ? 'b' : '') + '">' + esc(f.num) + '</div><div class="body"><div class="who">' + esc(f.name) + '<small>' + esc(D.teams[f.team].name) + '</small></div><div class="stats">' +
+    '<div class="s hot"><b>' + f.pts + '</b><span>PUNTI</span></div><div class="s"><b>' + f.fgm + '/' + f.fga + '</b><span>TIRI</span></div><div class="s"><b>' + f.tpm + '/' + f.tpa + '</b><span>DA 3</span></div>' +
+    '<div class="s"><b>' + f.reb + '</b><span>RIMB</span></div><div class="s"><b>' + f.ast + '</b><span>ASSIST</span></div><div class="s"><b>' + f.stl + '</b><span>RUB</span></div>' +
+    '<div class="pf">' + fl.map((t, i) => t ? '<i class="on ' + (/^[UD]/.test(t) ? 'u' : /^T/.test(t) ? 't' : '') + '">' + esc(t === '•' ? '' : t) + '</i>' : '<i></i>').join('') + '</div></div></div>';
+  el.classList.remove('off'); ltShown = true;
+}
+function drawToast() {
+  const t = D && D.toast, el = $('toast');
+  if (!t || hide.toast) { el.classList.add('off'); return; }
+  if (t.seq === toastSeq && (t.sub || '') === (el.dataset.sub || '')) return;
+  toastSeq = t.seq; el.dataset.sub = t.sub || '';
+  el.innerHTML = esc(t.txt) + (t.sub ? ' <small>' + esc(t.sub) + '</small>' : '');
+  el.classList.remove('off'); clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.add('off'), 4500);
+}
+function render() {
+  if (!D) return;
+  if (D.idle || D.on === false) { D = null; $('bug').innerHTML = ''; $('box').innerHTML = ''; $('toast').classList.add('off'); $('lt').classList.add('off'); msg('In attesa della partita…'); return; }
+  msg('');
+  const sc = D.teams[0].score + '-' + D.teams[1].score;
+  drawBug(); drawBox(); drawLt(); drawToast();
+  if (sc !== lastScore && lastScore) document.querySelectorAll('.sc').forEach(e => e.classList.add('hi'));
+  lastScore = sc;
+}
+function setDoc(d) {
+  D = d;
+  if (D && D.game) { base = D.game.clock; baseAt = Date.now(); }
+  // il giocatore in evidenza non fissato sparisce da solo (lo toglie anche l'app dopo 12 s)
+  render();
+}
+setInterval(() => { const c = $('clk'); if (c && D) c.textContent = fmtClock(clockNow()); }, 100);
+
+/* ---------- dati demo (?demo=1) ---------- */
+function demo() {
+  const mk = (pid, num, name, pts, reb, ast, pf, out) => ({pid, num, name, pts, reb, ast, pf, out: !!out});
+  const doc = {on: true, game: {name: 'Demo', quarter: 3, qlabel: 'Q3', clock: 267, running: true, qlen: 600},
+    teams: [{name: 'Virtus Roma', color: 'white', score: 58, tf: 3, to: {used: 1, max: 3}}, {name: 'Olimpia', color: 'blue', score: 61, tf: 5, to: {used: 2, max: 3}}], me: 0,
+    onCourt: [mk('a', 4, 'Bianchi', 6, 2, 4, 1), mk('b', 7, 'Rossi', 14, 5, 3, 4), mk('c', 9, 'Verdi', 11, 7, 1, 2), mk('d', 10, 'Neri', 8, 1, 2, 3), mk('e', 12, 'Gallo', 2, 3, 0, 5, true)],
+    feat: {pid: 'b', team: 0, num: 7, name: 'Marco Rossi', pts: 14, fgm: 5, fga: 9, tpm: 2, tpa: 4, reb: 5, ast: 3, stl: 2, blk: 0, to: 1, pf: 4, fouls: ['P', 'P', 'P', 'U'], out: false},
+    toast: {seq: 1, txt: '+3 ROSSI', sub: 'assist Bianchi'}};
+  setDoc(doc);
+}
+
+/* ---------- collegamento a Firestore ---------- */
+const code = (Q.get('c') || '').trim();
+if (Q.has('demo')) demo();
+else if (!code) msg('Link incompleto: manca il codice (?c=…)');
+else if (!window.FIREBASE_CONFIG || /INCOLLA_QUI/.test(window.FIREBASE_CONFIG.apiKey)) msg('Firebase non configurato (firebase-config.js)');
+else {
+  msg('In attesa della partita…');
+  try {
+    firebase.initializeApp(window.FIREBASE_CONFIG);
+    firebase.firestore().collection('live').doc(code).onSnapshot(
+      s => { if (s.exists) setDoc(s.data()); else { D = null; render(); msg('In attesa della partita…'); } },
+      e => msg('Errore di lettura: ' + (e.code || e.message)));
+  } catch (e) { msg('Errore: ' + e.message); }
+}
+</script>
+</body></html>

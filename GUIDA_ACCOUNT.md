@@ -47,7 +47,7 @@ Poi ricarica la pagina (sul tablet chiudi e riapri l'app installata).
 ## 6. Usarlo
 1. Nel **Menu** apri **Account e sincronizzazione**, scrivi email e password e premi **Crea account**.
 2. Sugli altri dispositivi apri la stessa pagina e premi **Accedi** con le stesse credenziali.
-3. La squadra e le partite archiviate si sincronizzano da sole. Il pulsante **Sincronizza ora** forza l'aggiornamento.
+3. Le squadre (anche più di una) e le partite archiviate si sincronizzano da sole. Il pulsante **Sincronizza ora** forza l'aggiornamento.
 
 ## Come funziona
 - L'app lavora sempre prima sul dispositivo: funziona anche senza internet e sincronizza appena torna la connessione.
@@ -63,3 +63,7 @@ Poi ricarica la pagina (sul tablet chiudi e riapri l'app installata).
 
 ## Privacy
 Nel cloud finiscono i nomi e i numeri dei giocatori e le statistiche delle partite. Se sono minorenni o di una società, verifica di poter conservare questi dati in un servizio online. I dati sono visibili solo a chi accede con il tuo account e al proprietario del progetto Firebase.
+
+
+## Diretta TV
+Per la grafica in OBS servono regole aggiuntive per la raccolta `live`: vedi GUIDA_LIVE.md.

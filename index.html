@@ -335,7 +335,7 @@ function convChange(inp) {
   saveConv(c); updateConvUI(c);
 }
 
-const STAT0 = () => ({sec:0,pts:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0,oreb:0,dreb:0,ast:0,stl:0,blk:0,to:0,pf:0,pm:0});
+const STAT0 = () => ({sec:0,pts:0,fgm:0,fga:0,tpm:0,tpa:0,ftm:0,fta:0,oreb:0,dreb:0,ast:0,stl:0,blk:0,blkd:0,to:0,pf:0,pm:0});
 
 /* ---------- stato dell'applicazione ---------- */
 let S = loadJSON(KEY);          // partita corrente
@@ -357,7 +357,7 @@ document.addEventListener('toggle', e => {
 let lastTs = null, lastSave = 0, lastBoxRender = 0;
 let subQ = null, subForm = null, endBanner = null, lineupCtx = null;
 
-function save() { if (S) { recompute(S); saveJSON(KEY, S); } lastSave = performance.now(); }
+function save() { if (S) { recompute(S); saveJSON(KEY, S); } lastSave = performance.now(); scheduleLive(); }
 
 /* ---------- periodi, quintetti e cambi (timeline) ---------- */
 const periodLen = (g, q) => q <= g.nq ? g.qlen : 300;
@@ -462,7 +462,7 @@ function cloudInit() {
     cloud.state = 'ready';
     cloud.auth.onAuthStateChanged(u => {
       cloud.user = u || null; cloud.status = '';
-      if (u) syncNow();
+      if (u) { syncNow(); if (live.on) { liveSig = ''; scheduleLive(); } }
       if (view === 'menu') render();
     });
   } catch (e) { cloud.state = 'error'; cloud.error = e.message || String(e); }
@@ -470,6 +470,103 @@ function cloudInit() {
 function scheduleSync() {
   if (!cloud.user) return;
   clearTimeout(syncTimer); syncTimer = setTimeout(() => syncNow(), 1500);
+}
+
+/* ---------- diretta: la partita viene pubblicata su Firestore (live/CODICE) e letta da overlay.html (OBS) ---------- */
+const LIVEKEY = 'bbstats_live';
+let live = (() => { try { return Object.assign({on: false, code: ''}, JSON.parse(localStorage.getItem(LIVEKEY) || '{}')); } catch (e) { return {on: false, code: ''}; } })();
+let livePin = null, liveEvt = null, liveTimer = null, liveSig = '', liveMsg = '', liveEvtTimer = null;
+const saveLive = () => { try { localStorage.setItem(LIVEKEY, JSON.stringify({on: live.on, code: live.code})); } catch (e) {} };
+function liveCode() { const a = new Uint8Array(10); (window.crypto || {getRandomValues: x => x.forEach((_, i) => x[i] = Math.random() * 256)}).getRandomValues(a); return Array.from(a, v => 'abcdefghjkmnpqrstuvwxyz23456789'[v % 31]).join(''); }
+const liveLink = () => new URL('overlay.html?c=' + live.code, location.href).href;
+function liveStatus(msg) { if (msg !== undefined) liveMsg = msg; const el = $('#livest'); if (el) el.textContent = liveMsg; }
+function liveEvent(pid, toast) {
+  if (!live.on || !S) return;
+  liveEvt = {seq: Date.now(), pid: pid || null, toast: toast || null};
+  clearTimeout(liveEvtTimer);
+  const my = liveEvt.seq;
+  liveEvtTimer = setTimeout(() => { if (liveEvt && liveEvt.seq === my) { liveEvt = null; scheduleLive(); } }, 12000);
+  scheduleLive();
+}
+function liveFeat() {
+  const pid = livePin || (liveEvt && liveEvt.pid);
+  if (!pid || !S.stats[pid]) return null;
+  const p = findPlayer(S, pid), st = S.stats[pid], f = (S.fouls || []).filter(x => x.pid === pid).map(x => x.type);
+  while (f.length < st.pf) f.push('•');
+  return {pid, team: teamOf(pid), num: p.num, name: p.name, pinned: !!livePin, seq: livePin ? 0 : liveEvt.seq,
+    pts: st.pts, fgm: st.fgm, fga: st.fga, tpm: st.tpm, tpa: st.tpa, reb: st.oreb + st.dreb, ast: st.ast, stl: st.stl, blk: st.blk, blkd: st.blkd || 0, to: st.to, pf: st.pf, fouls: f, out: isOut(pid)};
+}
+function liveDoc() {
+  const g = S, me = myTeam(g);
+  const doc = {
+    game: {name: g.name || '', quarter: g.quarter, qlabel: periodName(g.quarter, g.nq), clock: g.clock, running: !!g.running, qlen: g.qlen},
+    teams: g.teams.map((T, t) => ({name: T.name, color: g.colors ? (g.colors[t] || null) : null, score: g.score[t], tf: Math.min(5, g.tf[t] || 0),
+      to: {used: toUsed(g, t), max: toAllow(g, g.quarter)}, opp: !!T.isOpp})),
+    me,
+    onCourt: g.teams[me].onCourt.slice().sort((a, b) => byNum(findPlayer(g, a), findPlayer(g, b))).map(id => {
+      const p = findPlayer(g, id), st = g.stats[id];
+      return {num: p.num, name: p.name, pts: st.pts, reb: st.oreb + st.dreb, ast: st.ast, pf: st.pf, out: isOut(id), pid: id};
+    }),
+    feat: liveFeat(),
+    toast: liveEvt && liveEvt.toast ? Object.assign({seq: liveEvt.seq}, liveEvt.toast) : null,
+    sel: livePin || null
+  };
+  return doc;
+}
+function scheduleLive() { if (!live.on) return; clearTimeout(liveTimer); liveTimer = setTimeout(() => livePush(false), 350); }
+function livePush(force) {
+  if (!live.on || !cloud.user || !cloud.db || !live.code) return;
+  let doc;
+  if (S) { try { doc = liveDoc(); } catch (e) { return; } } else doc = {idle: true};
+  const sigDoc = doc.game ? Object.assign({}, doc, {game: Object.assign({}, doc.game, {clock: doc.game.running ? 0 : doc.game.clock})}) : doc;
+  const sig = JSON.stringify(sigDoc);
+  if (!force && sig === liveSig) return;
+  liveSig = sig;
+  doc.on = true; doc.owner = cloud.user.uid; doc.updatedAt = Date.now();
+  cloud.db.collection('live').doc(live.code).set(doc)
+    .then(() => liveStatus('In diretta · ultimo invio ' + new Date().toLocaleTimeString('it-IT')))
+    .catch(e => { liveSig = ''; liveStatus(e && e.code === 'permission-denied' ? 'Permessi mancanti: aggiorna le regole di Firestore (vedi GUIDA_LIVE.md).' : 'Invio non riuscito: ' + ((e && (e.code || e.message)) || 'errore')); });
+}
+function liveSetOn(on) {
+  if (on && !cloud.user) { toast('Accedi prima all\'account'); render(); return; }
+  live.on = on; if (on && !live.code) live.code = liveCode(); saveLive(); liveSig = '';
+  if (on) { liveStatus('Collegamento…'); livePush(true); }
+  else if (cloud.user && cloud.db && live.code) {
+    cloud.db.collection('live').doc(live.code).set({on: false, owner: cloud.user.uid, updatedAt: Date.now()}).catch(() => {});
+    liveStatus('');
+  }
+  render();
+}
+function liveNewCode() {
+  if (!confirm('Generare un nuovo link? Quello vecchio smette di funzionare e va aggiornato in OBS.')) return;
+  const was = live.on;
+  if (was) liveSetOn(false);
+  live.code = liveCode(); saveLive();
+  if (was) liveSetOn(true); else render();
+}
+function liveCopy() {
+  const t = liveLink();
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast('Link copiato'), () => toast('Copia il link a mano'));
+  else { const el = $('#livelink'); if (el) { el.select(); try { document.execCommand('copy'); toast('Link copiato'); } catch (e) {} } }
+}
+function livePinToggle() {
+  if (!sel) { toast('Tocca prima un giocatore'); return; }
+  livePin = livePin === sel.pid ? null : sel.pid;
+  scheduleLive(); render();
+}
+function liveHTML() {
+  let body;
+  if (cloud.state !== 'ready') body = '<div class="mut">Serve l\'account: attiva prima Firebase (vedi GUIDA_ACCOUNT.md).</div>';
+  else if (!cloud.user) body = '<div class="mut">Accedi all\'account qui sopra per trasmettere la partita in diretta.</div>';
+  else {
+    body = '<div class="row"><label class="chk"><input type="checkbox" id="liveon"' + (live.on ? ' checked' : '') + '> Trasmetti la partita in diretta (grafica per OBS)</label></div>';
+    if (live.on) body += '<label>Link da incollare in OBS (sorgente Browser, 1920 × 1080)</label><input id="livelink" readonly value="' + esc(liveLink()) + '" onclick="this.select()">' +
+      '<div class="row"><button class="go" data-a="livecopy">Copia link</button><button data-a="liveopen">Apri anteprima</button><button data-a="livenew">Nuovo link</button></div>' +
+      '<div class="mut" id="livest" style="font-size:13px;margin:6px 0">' + esc(liveMsg) + '</div>' +
+      '<div class="mut" style="font-size:13px">Sulla schermata Partita, selezionando un giocatore, "Mostra in diretta" lo fissa in video. Senza giocatore fissato, compare per qualche secondo chi ha appena fatto un\'azione.</div>';
+    else body += '<div class="mut" style="font-size:13px">Quando è attivo, a ogni azione l\'app invia punteggio, tempo, falli e statistiche al link, e la grafica in OBS si aggiorna da sola.</div>';
+  }
+  return '<details class="card" data-k="live"' + (menuOpen.live || live.on ? ' open' : '') + '><summary><b>Diretta TV</b> <span class="mut">' + (live.on ? '(attiva)' : '') + '</span></summary>' + body + '</details>';
 }
 async function accAuth(mode) {
   const email = ($('#acc-email').value || '').trim(), pw = $('#acc-pw').value || '';
@@ -619,7 +716,7 @@ function newGame(cfg) {
   });
   const stats = {};
   teams.forEach(t => t.players.forEach(p => stats[p.id] = STAT0()));
-  return {id: Date.now(), date: new Date().toISOString(), name: cfg.name || '', colors: cfg.colors || null, teams, stats, shots: [], to: [[], []], oppStats: {m1:0,m2:0,m3:0,pf:0,reb:0}, score: [0,0],
+  return {id: Date.now(), date: new Date().toISOString(), name: cfg.name || '', colors: cfg.colors || null, teams, stats, shots: [], to: [[], []], oppStats: {m1:0,m2:0,m3:0,pf:0,reb:0,to:0}, score: [0,0],
           quarter: 1, qlen: cfg.qlen * 60, nq: cfg.nq, clock: cfg.qlen * 60, running: false, tf: [0,0], log: [],
           starts: {1: teams.map(T => T.isOpp ? [] : T.players.slice(0, 5).map(p => p.id))}, subs: [], pts: [], clocks: {1: cfg.qlen * 60}, maxq: 1, seq: 0};
 }
@@ -647,7 +744,7 @@ function closeModal() { $('#modal').classList.remove('on'); pending = null; line
 /* ---------- azioni ---------- */
 const NAMES = {m1:'Tiro libero a segno',x1:'Tiro libero sbagliato',m2:'Canestro da 2',x2:'Tiro da 2 sbagliato',
   m3:'Canestro da 3',x3:'Tiro da 3 sbagliato',oreb:'Rimbalzo offensivo',dreb:'Rimbalzo difensivo',ast:'Assist',
-  stl:'Recupero',blk:'Stoppata',to:'Palla persa',pf:'Fallo'};
+  stl:'Recupero',blk:'Stoppata',blkd:'Stoppata subita',to:'Palla persa',pf:'Fallo'};
 
 /* Codici dei falli (come sul referto): lettera = tipo, numero = tiri liberi.
    pl = conta al giocatore, tm = conta ai falli di squadra */
@@ -687,7 +784,7 @@ function doFoul(ft) {
   if (F.tm) S.tf[x.t]++;
   const who = pid ? label(findPlayer(S, pid)) + ' (' + S.teams[x.t].name + ')' : S.teams[x.t].name;
   addLog(who + ': Fallo ' + ft + ' – ' + F.n.toLowerCase() + (F.tm ? '' : ' (non di squadra' + (F.pl ? '' : ', non al giocatore') + ')'));
-  foulCtx = null; closeModal(); save(); render();
+  foulCtx = null; closeModal(); if (pid) liveEvent(pid, null); save(); render();
   checkFoulOut(pid);
 }
 /* ---------- giocatore fuori per falli ----------
@@ -824,7 +921,7 @@ function endGame() {
   S.ended = true; S.endedAt = new Date().toISOString();
   const g = S; archiveCurrent();
   try { localStorage.removeItem(KEY); } catch (e) {}
-  S = null; sel = null; undoStack = []; view = 'menu'; render();
+  S = null; sel = null; undoStack = []; view = 'menu'; liveEvt = null; livePin = null; livePush(true); render();
   openModal('<h3>Partita chiusa</h3>' + (g.name ? '<div style="color:var(--acc);font-weight:700">' + esc(g.name) + '</div>' : '') +
     '<div style="font-size:22px;font-weight:700;margin:8px 0 14px">' + esc(g.teams[0].name) + ' ' + g.score[0] + ' – ' + g.score[1] + ' ' + esc(g.teams[1].name) + '</div>' +
     '<div class="row"><button data-a="hview" data-id="' + g.id + '">Box score</button><button data-a="hcsv" data-id="' + g.id + '">Esporta CSV</button><button data-a="closemodal">Chiudi</button></div>');
@@ -892,6 +989,7 @@ function apply(k, t, pid, loc) {
     st[k]++; if (k === 'pf') S.tf[t]++;
   }
   const made = /^m/.test(k);
+  liveEvent(pid, made ? {txt: '+' + k[1] + ' ' + String(p.name || '').toUpperCase(), sub: ''} : null);
   addLog(label(p) + ' (' + S.teams[t].name + '): ' + NAMES[k] + (made ? '  [' + S.score[0] + '-' + S.score[1] + ']' : ''));
   save(); render();
   if (made && /^m[23]$/.test(k) && askAst) askAssist(t, pid);
@@ -913,7 +1011,7 @@ function reboundPick(id) {
     S.oppStats.reb = (S.oppStats.reb || 0) + 1;
     addLog(S.teams[1 - c.t].name + ': Rimbalzo');
   } else if (S.stats[id]) {
-    S.stats[id].oreb++;
+    S.stats[id].oreb++; liveEvent(id, null);
     addLog(label(findPlayer(S, id)) + ' (' + S.teams[c.t].name + '): Rimbalzo offensivo');
   }
   closeModal(); save(); render();
@@ -931,7 +1029,7 @@ let assistCtx = null;
 function assistPick(id) {
   const c = assistCtx; assistCtx = null;
   if (!c || !S.stats[id]) { closeModal(); return; }
-  S.stats[id].ast++;
+  S.stats[id].ast++; if (liveEvt && liveEvt.toast) liveEvent(c.scorer, {txt: liveEvt.toast.txt, sub: 'assist ' + String(findPlayer(S, id).name || '')});
   addLog(label(findPlayer(S, id)) + ' (' + S.teams[c.t].name + '): Assist a ' + label(findPlayer(S, c.scorer)));
   closeModal(); save(); render();
 }
@@ -939,7 +1037,11 @@ function oppAction(t, k) {
   if (k === 'pf') { openFoul(t, null); return; }
   snap();
   const T = S.teams[t], o = S.oppStats;
-  if (k[0] === 'd') {
+  if (k === 'to' || k === 'uto') {
+    if (k === 'uto' && !(o.to > 0)) { undoStack.pop(); toast('Già a zero'); return; }
+    o.to = (o.to || 0) + (k === 'to' ? 1 : -1);
+    addLog(T.name + ': ' + (k === 'to' ? 'Palla persa' : 'Correzione −1 palla persa'));
+  } else if (k[0] === 'd') {
     const n = +k[1];
     if (S.score[t] < n) { undoStack.pop(); toast('Nessun punto da togliere'); return; }
     S.score[t] -= n;
@@ -1177,11 +1279,12 @@ function teamCol(t) {
   if (T.isOpp) {
     const o = S.oppStats;
     const ob = (cls, k, big, small) => '<button class="' + cls + '" data-a="oa" data-t="' + t + '" data-k="' + k + '"><span class="ob">' + big + '</span><span class="os">' + small + '</span></button>';
-    return '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + S.tf[t] + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>' +
+    return '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + Math.min(5, S.tf[t]) + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>' +
       '<div class="grid2">' + ob('ok', 'm1', '+1', 'Tiro libero · ' + o.m1) + ob('ok', 'm2', '+2', 'Da 2 · ' + o.m2) + ob('ok', 'm3', '+3', 'Da 3 · ' + o.m3) + ob('ko', 'pf', 'Fallo', 'Falli · ' + o.pf) +
+      '</div><div class="grid2" style="margin-top:8px">' + ob('', 'to', 'Palla persa', 'Perse · ' + (o.to || 0)) + '<button class="ko sm" data-a="oa" data-t="' + t + '" data-k="uto"' + (o.to > 0 ? '' : ' disabled') + '>−1 persa</button>' +
       '</div><div class="grid3m">' + ['1', '2', '3'].map(n => '<button class="ko sm" data-a="oa" data-t="' + t + '" data-k="d' + n + '"' + (S.score[t] >= +n ? '' : ' disabled') + '>−' + n + '</button>').join('') + '</div><div class="mut" style="font-size:13px;text-align:center;margin:6px 0">Rimbalzi · ' + (o.reb || 0) + '</div>' + extrasHTML(t) + '</div>';
   }
-  let h = '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + S.tf[t] + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>';
+  let h = '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + Math.min(5, S.tf[t]) + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>';
   T.onCourt.slice().sort((x, y) => byNum(findPlayer(S, x), findPlayer(S, y))).forEach(pid => {
     const p = findPlayer(S, pid), st = S.stats[pid], cls = ['pc'];
     if (sel && sel.pid === pid) cls.push('sel');
@@ -1210,20 +1313,21 @@ function padHTML() {
   return '<div class="pad"><div class="who">' + (p ? esc(label(p)) + ' <span class="mut">(' + esc(S.teams[sel.t].name) + ')</span>' : '<span class="mut">Tocca un giocatore</span>') + '</div><div class="grid3">' +
     b('ok', 'm1', '+1 TL') + b('ok', 'm2', '+2') + b('ok', 'm3', '+3') +
     b('ko', 'x1', 'TL ✕') + b('ko', 'x2', '2 ✕') + b('ko', 'x3', '3 ✕') +
-    '</div><div class="stepgrid">' + [['oreb', 'Rimb. OFF'], ['dreb', 'Rimb. DIF'], ['ast', 'Assist'], ['stl', 'Recupero'], ['blk', 'Stoppata'], ['to', 'Perse']].map(([k, n]) => {
+    '</div><div class="stepgrid">' + [['oreb', 'Rimb. OFF'], ['dreb', 'Rimb. DIF'], ['ast', 'Assist'], ['stl', 'Recupero'], ['blk', 'Stoppata'], ['blkd', 'Stoppata subita'], ['to', 'Perse']].map(([k, n]) => {
       const v = sel ? S.stats[sel.pid][k] : null;
       return '<div class="stp"><div class="sl">' + n + '</div><div class="sr"><button class="sm" data-a="sd" data-k="' + k + '"' + (v ? '' : ' disabled') + ' aria-label="Togli uno: ' + n + '">−</button><span class="sv">' + (v === null ? '–' : v) + '</span><button class="sp" data-a="s" data-k="' + k + '"' + d + ' aria-label="Aggiungi uno: ' + n + '">+</button></div></div>';
     }).join('') + '</div><div class="grid3" style="margin-top:8px;grid-template-columns:1fr 1fr">' +
     b('', 'pf', 'Fallo') +
     '<button class="ut" data-a="undo">↶ Annulla</button></div>' +
     '<button class="ut" data-a="editfouls" style="width:100%;margin-top:8px"' + d + '>✎ Modifica falli' + (p ? ' di ' + esc(p.name) : '') + '</button>' +
+    (live.on ? '<button class="ut' + (livePin && sel && livePin === sel.pid ? ' go' : '') + '" data-a="livepin" style="width:100%;margin-top:8px"' + d + '>📺 ' + (livePin && sel && livePin === sel.pid ? 'Togli dalla diretta' : 'Mostra in diretta') + '</button>' : '') +
     '<div style="text-align:center;margin-top:10px">' + playerFoulBar(sel ? sel.pid : null) + '</div>' +
     (sel && isOut(sel.pid) && S.teams[sel.t].onCourt.includes(sel.pid) ? '<button class="stop" data-a="askrepl" style="width:100%;margin-top:8px">Sostituisci ' + esc(p.name) + ' (fuori per falli)</button>' : '') + '</div>';
 }
 function foulBar(t) {
   const n = S.tf[t] || 0, bon = n >= 5;
   let l = ''; for (let i = 1; i <= 5; i++) l += '<i class="' + (i <= n ? 'on' : '') + '"></i>';
-  return '<div class="fb' + (bon ? ' bon' : '') + '"><span class="fl">FALLI</span><span class="lamps">' + l + '</span><span class="fn">' + n + '</span>' + (bon ? '<span class="bt">BONUS</span>' : '') + '</div>';
+  return '<div class="fb' + (bon ? ' bon' : '') + '"><span class="fl">FALLI</span><span class="lamps">' + l + '</span><span class="fn">' + Math.min(5, n) + '</span>' + (bon ? '<span class="bt">BONUS</span>' : '') + '</div>';
 }
 function renderGame() {
   let pchips = ''; for (let i = 1; i <= S.maxq; i++) if (S.starts[i]) pchips += '<button class="pchip' + (i === S.quarter ? ' on' : '') + '" data-a="goper" data-q="' + i + '">' + periodName(i, S.nq) + '</button>';
@@ -1237,10 +1341,10 @@ function renderGame() {
     '<div class="row endrow"><button class="endbtn" data-a="endgame">Termina partita</button></div>';
 }
 
-const COLS = ['#','Giocatore','MIN','PTS','TC','3P','TL','RO','RD','RT','AS','RUB','STO','PP','F','+/-'];
+const COLS = ['#','Giocatore','MIN','PTS','TC','3P','TL','RO','RD','RT','AS','RUB','STO','SUB','PP','F','+/-'];
 function oppBox(g, T, t) {
   const o = g.oppStats || {m1:0,m2:0,m3:0,pf:0};
-  return '<div class="h2"><span>' + esc(T.name) + '</span><span>' + g.score[t] + '</span></div><div class="tw"><table class="o"><thead><tr><th>Punti</th><th>Da 3</th><th>Da 2</th><th>Liberi</th><th>Falli</th><th>Rimb.</th></tr></thead><tbody><tr><td><b>' + g.score[t] + '</b></td><td>' + o.m3 + '</td><td>' + o.m2 + '</td><td>' + o.m1 + '</td><td>' + o.pf + '</td><td>' + (o.reb || 0) + '</td></tr></tbody></table></div>';
+  return '<div class="h2"><span>' + esc(T.name) + '</span><span>' + g.score[t] + '</span></div><div class="tw"><table class="o"><thead><tr><th>Punti</th><th>Da 3</th><th>Da 2</th><th>Liberi</th><th>Falli</th><th>Rimb.</th><th>Perse</th></tr></thead><tbody><tr><td><b>' + g.score[t] + '</b></td><td>' + o.m3 + '</td><td>' + o.m2 + '</td><td>' + o.m1 + '</td><td>' + o.pf + '</td><td>' + (o.reb || 0) + '</td><td>' + (o.to || 0) + '</td></tr></tbody></table></div>';
 }
 function parziali(g) {
   if (!g.pts || !g.pts.length) return '';
@@ -1262,11 +1366,11 @@ function boxHTML(g) {
     const tot = STAT0();
     let rows = '';
     T.players.forEach(p => {
-      const s = g.stats[p.id]; Object.keys(tot).forEach(k => tot[k] += s[k]);
+      const s = g.stats[p.id]; Object.keys(tot).forEach(k => tot[k] += (s[k] || 0));
       const on = T.onCourt.includes(p.id);
-      rows += '<tr' + (g === S ? ' class="pr' + (shotFilter.pid === p.id ? ' sel' : '') + '" data-a="shotpid" data-id="' + p.id + '"' : '') + '><td>' + esc(p.num) + '</td><td>' + esc(p.name) + (on && g === S ? ' •' : '') + '</td><td>' + fmtMin(s.sec) + '</td><td><b>' + s.pts + '</b></td><td>' + s.fgm + '/' + s.fga + '</td><td>' + s.tpm + '/' + s.tpa + '</td><td>' + s.ftm + '/' + s.fta + '</td><td>' + s.oreb + '</td><td>' + s.dreb + '</td><td>' + (s.oreb + s.dreb) + '</td><td>' + s.ast + '</td><td>' + s.stl + '</td><td>' + s.blk + '</td><td>' + s.to + '</td><td' + (g === S ? ' class="fcell" data-a="editfouls" data-id="' + p.id + '" title="Modifica i falli"' : '') + '>' + s.pf + (g === S ? ' ✎' : '') + '</td><td>' + (s.pm > 0 ? '+' : '') + s.pm + '</td></tr>';
+      rows += '<tr' + (g === S ? ' class="pr' + (shotFilter.pid === p.id ? ' sel' : '') + '" data-a="shotpid" data-id="' + p.id + '"' : '') + '><td>' + esc(p.num) + '</td><td>' + esc(p.name) + (on && g === S ? ' •' : '') + '</td><td>' + fmtMin(s.sec) + '</td><td><b>' + s.pts + '</b></td><td>' + s.fgm + '/' + s.fga + '</td><td>' + s.tpm + '/' + s.tpa + '</td><td>' + s.ftm + '/' + s.fta + '</td><td>' + s.oreb + '</td><td>' + s.dreb + '</td><td>' + (s.oreb + s.dreb) + '</td><td>' + s.ast + '</td><td>' + s.stl + '</td><td>' + s.blk + '</td><td>' + (s.blkd || 0) + '</td><td>' + s.to + '</td><td' + (g === S ? ' class="fcell" data-a="editfouls" data-id="' + p.id + '" title="Modifica i falli"' : '') + '>' + s.pf + (g === S ? ' ✎' : '') + '</td><td>' + (s.pm > 0 ? '+' : '') + s.pm + '</td></tr>';
     });
-    rows += '<tr class="tot"><td></td><td>Totale</td><td></td><td>' + tot.pts + '</td><td>' + tot.fgm + '/' + tot.fga + '</td><td>' + tot.tpm + '/' + tot.tpa + '</td><td>' + tot.ftm + '/' + tot.fta + '</td><td>' + tot.oreb + '</td><td>' + tot.dreb + '</td><td>' + (tot.oreb + tot.dreb) + '</td><td>' + tot.ast + '</td><td>' + tot.stl + '</td><td>' + tot.blk + '</td><td>' + tot.to + '</td><td>' + tot.pf + '</td><td></td></tr>';
+    rows += '<tr class="tot"><td></td><td>Totale</td><td></td><td>' + tot.pts + '</td><td>' + tot.fgm + '/' + tot.fga + '</td><td>' + tot.tpm + '/' + tot.tpa + '</td><td>' + tot.ftm + '/' + tot.fta + '</td><td>' + tot.oreb + '</td><td>' + tot.dreb + '</td><td>' + (tot.oreb + tot.dreb) + '</td><td>' + tot.ast + '</td><td>' + tot.stl + '</td><td>' + tot.blk + '</td><td>' + tot.blkd + '</td><td>' + tot.to + '</td><td>' + tot.pf + '</td><td></td></tr>';
     h += '<div class="h2"><span>' + esc(T.name) + '</span><span>' + g.score[t] + '</span></div><div class="tw"><table><thead><tr>' + COLS.map(c => '<th>' + c + '</th>').join('') + '</tr></thead><tbody>' + rows + '</tbody></table></div>' +
       '<div class="pct">TC ' + pct(tot.fgm, tot.fga) + ' · 3P ' + pct(tot.tpm, tot.tpa) + ' · TL ' + pct(tot.ftm, tot.fta) + '</div>' + foulSum(g, t) + toSum(g, t);
   });
@@ -1310,6 +1414,7 @@ function renderMenu() {
       '<div class="row"><label class="chk"><input type="checkbox" id="askreb"' + (askReb ? ' checked' : '') + '> Chiedi chi ha preso il rimbalzo su ogni tiro sbagliato</label></div></div>';
   }
   h += accountHTML();
+  h += liveHTML();
   const roOpen = menuOpen.roster !== undefined ? menuOpen.roster : !R.players.length;
   const ngOpen = menuOpen.newgame !== undefined ? menuOpen.newgame : !S;
   const TL = teamList();
@@ -1392,16 +1497,16 @@ function launchGame() {
   addLog('Inizio partita'); save(); render();
 }
 function toCSV(g) {
-  const hdr = ['Squadra','Num','Giocatore','Min','Punti','TC_seg','TC_tent','3P_seg','3P_tent','TL_seg','TL_tent','Rimb_off','Rimb_dif','Rimb_tot','Assist','Recuperi','Stoppate','Perse','Falli','PlusMinus'];
+  const hdr = ['Squadra','Num','Giocatore','Min','Punti','TC_seg','TC_tent','3P_seg','3P_tent','TL_seg','TL_tent','Rimb_off','Rimb_dif','Rimb_tot','Assist','Recuperi','Stoppate','Stoppate_subite','Perse','Falli','PlusMinus'];
   const rows = [hdr];
   g.teams.forEach(T => T.players.forEach(p => {
     const s = g.stats[p.id];
-    rows.push([T.name, p.num, p.name, fmtMin(s.sec), s.pts, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, s.oreb, s.dreb, s.oreb + s.dreb, s.ast, s.stl, s.blk, s.to, s.pf, s.pm]);
+    rows.push([T.name, p.num, p.name, fmtMin(s.sec), s.pts, s.fgm, s.fga, s.tpm, s.tpa, s.ftm, s.fta, s.oreb, s.dreb, s.oreb + s.dreb, s.ast, s.stl, s.blk, s.blkd || 0, s.to, s.pf, s.pm]);
   }));
   g.teams.forEach((T, t) => {
     if (!T.isOpp) return;
     const o = g.oppStats || {m1:0,m2:0,m3:0,pf:0};
-    rows.push([T.name, '', 'Totale squadra', '', g.score[t], o.m2 + o.m3, '', o.m3, '', o.m1, '', '', '', o.reb || 0, '', '', '', '', o.pf, '']);
+    rows.push([T.name, '', 'Totale squadra', '', g.score[t], o.m2 + o.m3, '', o.m3, '', o.m1, '', '', '', o.reb || 0, '', '', '', '', o.to || 0, o.pf, '']);
   });
   return '\ufeff' + rows.map(r => r.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(';')).join('\r\n');
 }
@@ -1414,7 +1519,7 @@ function download(name, text, mime) {
 const gname = g => ((g.name ? g.name + '_' : '') + g.teams[0].name + '_' + g.teams[1].name + '_' + g.date.slice(0, 10)).replace(/[^\w\-]+/g, '_');
 
 /* ---------- eventi ---------- */
-const APP_VERSION = '1.19.0';   // x.y.z: nuova funzione = y+1, correzione = z+1. Tenere uguale a sw.js (bbstats-vX.Y.Z) e al nome dello zip
+const APP_VERSION = '1.21.0';   // x.y.z: nuova funzione = y+1, correzione = z+1. Tenere uguale a sw.js (bbstats-vX.Y.Z) e al nome dello zip
 const THKEY = 'bbstats_theme';
 function getTheme() { try { return localStorage.getItem(THKEY) || 'auto'; } catch (e) { return 'auto'; } }
 function applyTheme() {
@@ -1428,6 +1533,10 @@ function setTheme(t) { try { localStorage.setItem(THKEY, t); } catch (e) {} appl
 const H = {
   editfouls: b => { const id = b.dataset.id || (sel && sel.pid); if (id) openFouls(id); },
   askrepl: () => { if (sel) checkFoulOut(sel.pid); },
+  livecopy: liveCopy,
+  liveopen: () => window.open(liveLink(), '_blank'),
+  livenew: liveNewCode,
+  livepin: livePinToggle,
   rebpick: b => reboundPick(b.dataset.id),
   rebopp: () => reboundPick('opp'),
   astpick: b => assistPick(b.dataset.id),
@@ -1519,6 +1628,7 @@ document.addEventListener('change', e => {
   if (id === 'rname') { const r = getRoster(); r.name = e.target.value.trim(); saveRoster(r); return; }
   if (id === 'sf-t') { shotFilter = {t: e.target.value, pid: 'all'}; render(); }
   else if (id === 'sf-p') { shotFilter.pid = e.target.value; render(); }
+  else if (id === 'liveon') { liveSetOn(e.target.checked); }
   else if (id === 'askreb') { askReb = e.target.checked; localStorage.setItem(RBKEY, askReb ? '1' : '0'); }
   else if (id === 'askast') { askAst = e.target.checked; localStorage.setItem(AKEY, askAst ? '1' : '0'); }
   else if (id === 'askloc') { askLoc = e.target.checked; localStorage.setItem(LKEY, askLoc ? '1' : '0'); }

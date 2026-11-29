@@ -56,3 +56,11 @@ I dati restano nel browser del dispositivo in cui li inserisci. Per spostare una
 7. Per chiudere la partita, anche prima della fine: "Termina partita" (in fondo alla schermata Partita o nel Menu). Viene archiviata; dal Menu puoi rivederla, esportarla in CSV o riprenderla con "Riprendi"
 8. **Chiusura dell'app**: se chiudi l'app (o la scheda del browser) la partita in corso termina da sola e viene archiviata; alla riapertura la trovi nel Menu → Partite archiviate (da lì puoi anche riprenderla con "Riprendi"). Un semplice ricaricamento della pagina non la chiude
 9. Errore? "Annulla"
+
+
+## Diretta TV (v1.20.0)
+Menu → **Diretta TV**: trasmette in tempo reale punteggio, tempo, falli, timeout e statistiche a un link da usare in OBS (`overlay.html`). Richiede l'account e le nuove regole di Firestore: vedi **GUIDA_LIVE.md**. Sulla schermata Partita il tasto **📺 Mostra in diretta** fissa un giocatore nella grafica.
+
+## Statistiche aggiunte (v1.21.0)
+- **Stoppata subita** per ogni giocatore (tasti nella colonna centrale, colonna SUB nel box score, colonna nel CSV).
+- **Palle perse dell avversario**: tasto "Palla persa" nella colonna dell avversario (con −1 per correggere), colonna "Perse" nel box score e nel CSV.
