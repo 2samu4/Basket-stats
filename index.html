@@ -104,7 +104,11 @@ summary{cursor:pointer;padding:4px 0}
 .grid2 .ko{background:var(--kobg);border-color:var(--koline)}
 .grid3m{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .grid3m .ko{background:var(--kobg);border-color:var(--koline)}
-.grid3m .sm{min-height:48px;font-size:20px;font-weight:800}
+.grid3m .sm{min-height:52px;font-size:20px;font-weight:800}
+.grid2t{display:grid;grid-template-columns:2fr 1fr;gap:8px}
+.grid2t button{min-height:52px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;padding:4px;border-radius:14px}
+.grid2t .ko{background:var(--kobg);border-color:var(--koline);font-size:15px;font-weight:800}
+.ob2{font-size:20px;font-weight:800;line-height:1}
 .ob{font-size:34px;font-weight:800;line-height:1}
 .os{font-size:12px;color:var(--mut)}
 table.o th:nth-child(2),table.o td:nth-child(2){text-align:right}
@@ -1281,7 +1285,7 @@ function teamCol(t) {
     const ob = (cls, k, big, small) => '<button class="' + cls + '" data-a="oa" data-t="' + t + '" data-k="' + k + '"><span class="ob">' + big + '</span><span class="os">' + small + '</span></button>';
     return '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + Math.min(5, S.tf[t]) + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>' +
       '<div class="grid2">' + ob('ok', 'm1', '+1', 'Tiro libero · ' + o.m1) + ob('ok', 'm2', '+2', 'Da 2 · ' + o.m2) + ob('ok', 'm3', '+3', 'Da 3 · ' + o.m3) + ob('ko', 'pf', 'Fallo', 'Falli · ' + o.pf) +
-      '</div><div class="grid2" style="margin-top:8px">' + ob('', 'to', 'Palla persa', 'Perse · ' + (o.to || 0)) + '<button class="ko sm" data-a="oa" data-t="' + t + '" data-k="uto"' + (o.to > 0 ? '' : ' disabled') + '>−1 persa</button>' +
+      '</div><div class="grid2t"><button data-a="oa" data-t="' + t + '" data-k="to"><span class="ob2">Palla persa</span><span class="os">Perse · ' + (o.to || 0) + '</span></button><button class="ko sm" data-a="oa" data-t="' + t + '" data-k="uto"' + (o.to > 0 ? '' : ' disabled') + '>− persa</button>' +
       '</div><div class="grid3m">' + ['1', '2', '3'].map(n => '<button class="ko sm" data-a="oa" data-t="' + t + '" data-k="d' + n + '"' + (S.score[t] >= +n ? '' : ' disabled') + '>−' + n + '</button>').join('') + '</div><div class="mut" style="font-size:13px;text-align:center;margin:6px 0">Rimbalzi · ' + (o.reb || 0) + '</div>' + extrasHTML(t) + '</div>';
   }
   let h = '<div class="col ' + jc(t) + '"><div class="ch"><span>' + chip(t) + esc(T.name) + '</span><span class="tf ' + (S.tf[t] >= 5 ? 'bonus' : '') + '">Falli ' + Math.min(5, S.tf[t]) + (S.tf[t] >= 5 ? ' · BONUS' : '') + '</span></div>';
@@ -1519,7 +1523,7 @@ function download(name, text, mime) {
 const gname = g => ((g.name ? g.name + '_' : '') + g.teams[0].name + '_' + g.teams[1].name + '_' + g.date.slice(0, 10)).replace(/[^\w\-]+/g, '_');
 
 /* ---------- eventi ---------- */
-const APP_VERSION = '1.21.0';   // x.y.z: nuova funzione = y+1, correzione = z+1. Tenere uguale a sw.js (bbstats-vX.Y.Z) e al nome dello zip
+const APP_VERSION = '1.21.1';   // x.y.z: nuova funzione = y+1, correzione = z+1. Tenere uguale a sw.js (bbstats-vX.Y.Z) e al nome dello zip
 const THKEY = 'bbstats_theme';
 function getTheme() { try { return localStorage.getItem(THKEY) || 'auto'; } catch (e) { return 'auto'; } }
 function applyTheme() {

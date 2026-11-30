@@ -1,4 +1,4 @@
-const CACHE = 'bbstats-v1.21.0';
+const CACHE = 'bbstats-v1.21.1';
 const FILES = ['./', './index.html', './overlay.html', './manifest.json', './icon-192.png', './icon-512.png', './firebase-config.js',
   './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-firestore-compat.js'];
 
