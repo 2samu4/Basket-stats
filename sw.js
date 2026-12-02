@@ -1,5 +1,5 @@
-const CACHE = 'bbstats-v1.21.1';
-const FILES = ['./', './index.html', './overlay.html', './manifest.json', './icon-192.png', './icon-512.png', './firebase-config.js',
+const CACHE = 'bbstats-v1.21.2';
+const FILES = ['./', './index.html', './privacy.html', './overlay.html', './manifest.json', './icon-192.png', './icon-512.png', './firebase-config.js',
   './vendor/firebase-app-compat.js', './vendor/firebase-auth-compat.js', './vendor/firebase-firestore-compat.js'];
 
 self.addEventListener('install', e => {
